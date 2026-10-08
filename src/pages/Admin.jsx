@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import api from '../api/axios';
+import { useAuthStore } from '../store/useAuthStore';
 
 export default function Admin() {
   const [accounts, setAccounts] = useState([]);
@@ -37,7 +38,9 @@ export default function Admin() {
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
     const socketUrl = import.meta.env.VITE_SOCKET_URL || apiUrl.replace(/\/api\/?$/, '');
     console.log("Connecting socket to:", socketUrl);
-    const socket = io(socketUrl);
+    const socket = io(socketUrl, {
+      auth: (cb) => cb({ token: useAuthStore.getState().token })
+    });
 
     socket.on('connect', () => console.log('Socket connected!', socket.id));
     socket.on('connect_error', (err) => console.error('Socket connection error:', err));

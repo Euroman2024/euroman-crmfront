@@ -9,7 +9,10 @@ import { useAuthStore } from '../store/useAuthStore';
 // la conexión cuando ejecuta el cleanup del primer montaje.
 const _socketUrl = (import.meta.env.VITE_SOCKET_URL ||
   (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/api$/, ''));
-const socket = io(_socketUrl, { autoConnect: true });
+const socket = io(_socketUrl, {
+  autoConnect: true,
+  auth: (cb) => cb({ token: useAuthStore.getState().token })
+});
 
 const formatPhoneNumber = (value = '') => {
   const digits = String(value || '').replace(/\D/g, '');
