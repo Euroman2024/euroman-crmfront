@@ -14,6 +14,22 @@ const socket = io(_socketUrl, {
   auth: (cb) => cb({ token: useAuthStore.getState().token })
 });
 
+// Cuando el backend rechaza la conexión (sin token al cargar la página antes
+// del login, o token vencido), socket.io NO reintenta solo y el chat se queda
+// sin tiempo real hasta recargar. Reintentamos cuando haya token.
+socket.on('connect_error', (err) => {
+  console.error('Socket connection error:', err?.message);
+  if (!socket.active && useAuthStore.getState().token) {
+    setTimeout(() => { if (!socket.connected) socket.connect(); }, 3000);
+  }
+});
+useAuthStore.subscribe((state, prev) => {
+  if (state.token && state.token !== prev?.token) {
+    if (socket.connected) socket.disconnect();
+    socket.connect();
+  }
+});
+
 const formatPhoneNumber = (value = '') => {
   const digits = String(value || '').replace(/\D/g, '');
   if (!digits) return 'Sin número';
@@ -315,6 +331,27 @@ export default function Chat() {
       setActiveChatId(prev => prev === oldId ? newId : prev);
     };
 
+    // Al (re)conectar el socket, recargar desde la API: los eventos emitidos
+    // mientras estaba caído (redeploy, red inestable, pestaña en segundo plano)
+    // se pierden y el chat quedaba "trabado" hasta cerrar sesión.
+    const handleReconnectSync = () => {
+      api.get('/conversaciones').then(({ data }) => setConversaciones(data)).catch(() => {});
+      const chatId = activeChatIdRef.current;
+      if (chatId) {
+        api.get(`/conversaciones/${chatId}/mensajes`).then(({ data }) => {
+          if (activeChatIdRef.current === chatId) setMensajes(data);
+        }).catch(() => {});
+      }
+    };
+    // Al volver a la pestaña también se resincroniza, por si el socket murió en silencio.
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!socket.connected && useAuthStore.getState().token) socket.connect();
+      handleReconnectSync();
+    };
+
+    socket.on('connect', handleReconnectSync);
+    document.addEventListener('visibilitychange', handleVisibility);
     socket.on('status_changed', handleStatusChanged);
     socket.on('new_message', handleIncoming);
     socket.on('message_sent', handleIncoming);
@@ -325,6 +362,8 @@ export default function Chat() {
 
     return () => {
       // Solo quitamos los listeners (NO desconectamos el socket singleton)
+      socket.off('connect', handleReconnectSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
       socket.off('status_changed', handleStatusChanged);
       socket.off('new_message', handleIncoming);
       socket.off('message_sent', handleIncoming);
